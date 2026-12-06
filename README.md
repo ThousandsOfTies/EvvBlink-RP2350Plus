@@ -10,8 +10,8 @@ The LED blinks at 500 ms intervals. Each button press switches between
 | Board | `evv-board-waveshare-rp2350-plus`, pinned in `sources/board/` |
 | Product | `main`, with the component paths in `product.json` and wiring in `hardware/connections.csv` |
 
-The firmware entry point in `platform/blink_product.cpp` connects the
-application to the board's generic I/O functions using the Product's wiring.
+The shared App entry point in `sources/app/platform/blink_product.cpp`
+connects the application to the board I/O using the Product's wiring.
 
 ## Build
 

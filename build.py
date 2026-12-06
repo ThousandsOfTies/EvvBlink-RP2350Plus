@@ -10,6 +10,7 @@ import sys
 from embedded_workbench.wiring import connected_endpoint, read_connections
 
 ROOT = Path(__file__).resolve().parent
+APP_ENTRY = "platform/blink_product.cpp"
 ESP32_BUILD = ".pio/build/product"
 
 
@@ -92,7 +93,7 @@ platform = platformio/espressif32@7.0.1
 board = {profile["platformio_board"]}
 framework = arduino
 monitor_speed = 115200
-build_src_filter = -<*> +<{board}/arduino.cpp> +<platform/blink_product.cpp>
+build_src_filter = -<*> +<{board}/arduino.cpp> +<{app}/{APP_ENTRY}>
 build_flags =
     -I"{board}"
     -I"{app}/include"
@@ -118,14 +119,15 @@ def build_pico(app, board, profile, wires, args):
     run("cmake", "-S", board, "-B", output, "-G", "Ninja",
         f"-DPICO_BOARD={pico_board}", "-DPICO_PLATFORM=rp2350-arm-s",
         "-DPRODUCT_TARGET=blink",
-        f"-DPRODUCT_SOURCE={(ROOT / 'platform/blink_product.cpp').as_posix()}",
+        f"-DPRODUCT_SOURCE={(ROOT / app / APP_ENTRY).as_posix()}",
         f"-DPRODUCT_INCLUDES={(ROOT / app / 'include').as_posix()};{(ROOT / '.evv').as_posix()}")
     run("cmake", "--build", output)
 
 
 def build_linux(app, board, profile):
     run(os.environ.get("CXX", profile["cxx"]), "-std=c++17", "-Os", "-pthread", "-static",
-        "-I", f"{app}/include", "-I", ".evv", f"{board}/linux.cpp", "-o", ".evv/blink")
+        "-I", board, "-I", f"{app}/include", "-I", ".evv",
+        f"{board}/linux.cpp", f"{app}/{APP_ENTRY}", "-o", ".evv/blink")
 
 
 def main():
