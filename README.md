@@ -8,14 +8,14 @@ The LED blinks at 500 ms intervals. Each button press switches between
 | --- | --- |
 | Application | This repository's `app` branch, pinned in `sources/app/` |
 | Board | `evv-board-waveshare-rp2350-plus`, pinned in `sources/board/` |
-| Product | `product/rp2350-plus`, with the component paths in `product.json` and wiring in `hardware/connections.csv` |
+| Product | `main`, with the component paths in `product.json` and wiring in `hardware/connections.csv` |
 
 ## Build
 
-Clone the Product branch with submodules.
+Clone the repository with submodules.
 
 ~~~sh
-git clone --recurse-submodules --branch product/rp2350-plus https://github.com/ThousandsOfTies/EvvBlink-RP2350Plus.git
+git clone --recurse-submodules https://github.com/ThousandsOfTies/EvvBlink-RP2350Plus.git
 ~~~
 
 Use Linux or WSL with Python 3.11+, the Embedded Workbench Python package,
