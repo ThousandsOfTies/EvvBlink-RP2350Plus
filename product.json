@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "blink-rp2350-plus",
+  "components": {
+    "application": "sources/app",
+    "board": "sources/board"
+  },
+  "hardware": {
+    "connections": "hardware/connections.csv"
+  }
+}

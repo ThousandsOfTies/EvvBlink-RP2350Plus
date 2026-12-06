@@ -1,0 +1,7 @@
+source,source_pin,target,target_pin,signal
+button,1.l,board,14,button
+button,2.r,board,GND.1,ground
+board,15,r1,2,led
+r1,1,led,A,led
+led,C,board,GND.1,ground
+board,0,$serialMonitor,RX,serial

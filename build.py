@@ -1,0 +1,158 @@
+"""Generate Product build inputs and build firmware for the selected board."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from embedded_workbench.wiring import connected_endpoint, read_connections
+
+ROOT = Path(__file__).resolve().parent
+ESP32_BUILD = ".pio/build/product"
+
+
+def product_path(relative):
+    path = (ROOT / relative).resolve()
+    if ROOT not in path.parents:
+        raise ValueError(f"Expected a path inside the Product: {relative}")
+    return path.relative_to(ROOT).as_posix()
+
+
+def pin_number(wires, part, pin, signal):
+    peer = connected_endpoint(wires, (part, pin), signal)
+    if peer is None or peer[0] != "board" or not peer[1].isdecimal():
+        return -1
+    return int(peer[1])
+
+
+def wokwi_endpoint(endpoint, profile):
+    part, pin = endpoint
+    if part == "board" and pin.isdecimal():
+        pin = profile["wokwi_gpio_prefix"] + pin
+    return f"{part}:{pin}"
+
+
+def write(relative, content):
+    path = ROOT / relative
+    if not path.is_file() or path.read_text(encoding="utf-8") != content:
+        path.write_text(content, encoding="utf-8", newline="\n")
+
+
+def prepare(manifest, profile):
+    wires = read_connections(ROOT / product_path(manifest["hardware"]["connections"]),
+                             {"board", "button", "led", "r1", "$serialMonitor"})
+    button = pin_number(wires, "button", "1.l", "button")
+    led = pin_number(wires, "r1", "2", "led")
+    (ROOT / ".evv").mkdir(exist_ok=True)
+    gpiochip = ""
+    if "gpiochip" in profile:
+        gpiochip = f"constexpr char gpiochip[] = {json.dumps(profile['gpiochip'])};\n"
+    write(".evv/pins.h", f"""#pragma once
+namespace pins {{
+constexpr int button = {button};
+constexpr int led = {led};
+{gpiochip}}}
+""")
+    return wires
+
+
+def prepare_wokwi(profile, wires, firmware, elf):
+    parts = [
+        {"type": profile["wokwi_part"], "id": "board", "top": 0, "left": 0, "attrs": {}},
+        {"type": "wokwi-pushbutton", "id": "button", "top": 65, "left": -125,
+         "attrs": {"color": "blue", "key": "b"}},
+        {"type": "wokwi-led", "id": "led", "top": 100, "left": 140, "attrs": {"color": "red"}},
+        {"type": "wokwi-resistor", "id": "r1", "top": 150, "left": 125, "attrs": {"value": "330"}},
+    ]
+    colors = {"button": "blue", "led": "red", "ground": "black"}
+    diagram = {"version": 1, "editor": "wokwi", "parts": parts, "connections": [
+        [wokwi_endpoint(wire.source, profile), wokwi_endpoint(wire.target, profile),
+         colors.get(wire.signal, ""), []] for wire in wires
+    ], "serialMonitor": {"display": "terminal"}}
+    write("diagram.json", json.dumps(diagram, indent=2) + "\n")
+    write("wokwi.toml", f"""[wokwi]
+version = 1
+firmware = "{firmware}"
+elf = "{elf}"
+""")
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def build_esp32(app, board, profile, wires, args):
+    write("platformio.ini", f"""[platformio]
+src_dir = .
+
+[env:product]
+platform = platformio/espressif32@7.0.1
+board = {profile["platformio_board"]}
+framework = arduino
+monitor_speed = 115200
+build_src_filter = -<*> +<{board}/arduino.cpp>
+build_flags =
+    -I"{app}/include"
+    -I".evv"
+""")
+    output = ESP32_BUILD
+    prepare_wokwi(profile, wires, f"{output}/firmware.merged.bin", f"{output}/firmware.elf")
+    run(sys.executable, "-m", "platformio", "run")
+    run(sys.executable, "-m", "esptool", "--chip", profile["chip"], "merge_bin",
+        "-o", f"{output}/firmware.merged.bin", profile["bootloader_address"], f"{output}/bootloader.bin",
+        "0x8000", f"{output}/partitions.bin", "0x10000", f"{output}/firmware.bin")
+    if args.upload_port:
+        run(sys.executable, "-m", "platformio", "run", "-t", "upload", "--upload-port", args.upload_port)
+
+
+def build_pico(app, board, profile, wires, args):
+    if not os.environ.get("PICO_SDK_PATH"):
+        raise ValueError("Set PICO_SDK_PATH to a Pico SDK 2.2.0 checkout")
+    flash_mb = args.flash_mb or 4
+    output = f".evv/pico-{flash_mb}mb"
+    pico_board = f"{profile['pico_board']}_{flash_mb}mb"
+    prepare_wokwi(profile, wires, f"{output}/blink.uf2", f"{output}/blink.elf")
+    run("cmake", "-S", board, "-B", output, "-G", "Ninja",
+        f"-DPICO_BOARD={pico_board}", "-DPICO_PLATFORM=rp2350-arm-s",
+        f"-DAPP_INCLUDE={(ROOT / app / 'include').as_posix()}",
+        f"-DWIRING_INCLUDE={(ROOT / '.evv').as_posix()}")
+    run("cmake", "--build", output)
+
+
+def build_linux(app, board, profile):
+    run(os.environ.get("CXX", profile["cxx"]), "-std=c++17", "-Os", "-pthread", "-static",
+        "-I", f"{app}/include", "-I", ".evv", f"{board}/linux.cpp", "-o", ".evv/blink")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upload-port", help="Build and also upload to the given serial port")
+    parser.add_argument("--flash-mb", type=int, choices=(4, 16), help="RP2350-PLUS flash size (default: 4)")
+    args = parser.parse_args()
+    try:
+        manifest = json.loads((ROOT / "product.json").read_text(encoding="utf-8"))
+        app = product_path(manifest["components"]["application"])
+        board = product_path(manifest["components"]["board"])
+        profile = json.loads((ROOT / board / "board.json").read_text(encoding="utf-8"))
+        backend = profile["backend"]
+        if args.upload_port and backend != "esp32":
+            parser.error("--upload-port is for ESP32 Products")
+        if args.flash_mb and backend != "pico-sdk":
+            parser.error("--flash-mb is for RP2350-PLUS Products")
+        wires = prepare(manifest, profile)
+        if backend == "esp32":
+            build_esp32(app, board, profile, wires, args)
+        elif backend == "pico-sdk":
+            build_pico(app, board, profile, wires, args)
+        elif backend == "linux":
+            build_linux(app, board, profile)
+        else:
+            raise ValueError(f"Unknown board backend: {backend}")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Build failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
