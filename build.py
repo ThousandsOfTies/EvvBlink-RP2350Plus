@@ -92,8 +92,9 @@ platform = platformio/espressif32@7.0.1
 board = {profile["platformio_board"]}
 framework = arduino
 monitor_speed = 115200
-build_src_filter = -<*> +<{board}/arduino.cpp>
+build_src_filter = -<*> +<{board}/arduino.cpp> +<platform/blink_product.cpp>
 build_flags =
+    -I"{board}"
     -I"{app}/include"
     -I".evv"
 """)
@@ -116,8 +117,9 @@ def build_pico(app, board, profile, wires, args):
     prepare_wokwi(profile, wires, f"{output}/blink.uf2", f"{output}/blink.elf")
     run("cmake", "-S", board, "-B", output, "-G", "Ninja",
         f"-DPICO_BOARD={pico_board}", "-DPICO_PLATFORM=rp2350-arm-s",
-        f"-DAPP_INCLUDE={(ROOT / app / 'include').as_posix()}",
-        f"-DWIRING_INCLUDE={(ROOT / '.evv').as_posix()}")
+        "-DPRODUCT_TARGET=blink",
+        f"-DPRODUCT_SOURCE={(ROOT / 'platform/blink_product.cpp').as_posix()}",
+        f"-DPRODUCT_INCLUDES={(ROOT / app / 'include').as_posix()};{(ROOT / '.evv').as_posix()}")
     run("cmake", "--build", output)
 
 
