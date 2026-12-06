@@ -1,8 +1,8 @@
 [submodule "sources/app"]
 	path = sources/app
-	url = ../blink-app
+	url = ../EvvBlink-RP2350Plus.git
 	branch = app
 [submodule "sources/board"]
 	path = sources/board
-	url = ../board-rp2350-plus
+	url = ../evv-board-waveshare-rp2350-plus.git
 	branch = main
