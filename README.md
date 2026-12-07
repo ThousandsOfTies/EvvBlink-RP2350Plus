@@ -10,8 +10,10 @@ The LED blinks at 500 ms intervals. Each button press switches between
 | Board | `evv-board-waveshare-rp2350-plus`, pinned in `sources/board/` |
 | Product | `main`, with the component paths in `product.json` and wiring in `hardware/connections.csv` |
 
-The shared App entry point in `sources/app/platform/blink_product.cpp`
-connects the application to the board I/O using the Product's wiring.
+The App headers define Blink behavior and interval log messages. This Product's
+`src/main.cpp` implements the Pico SDK firmware entry point, uses the pins
+generated in `.evv/pins.h`, and passes the active-low button's pressed state to
+the App.
 
 ## Build
 
