@@ -3,9 +3,28 @@
   "id": "blink-rp2350-plus",
   "components": {
     "application": "sources/app",
-    "board": "sources/board"
+    "board": "sources/board",
+    "tools": "sources/tools"
   },
   "hardware": {
     "connections": "hardware/connections.csv"
+  },
+  "evv": {
+    "validator": "build.py",
+    "target_build": "build.py",
+    "simulation_build": [
+      "build.py",
+      "simulation"
+    ],
+    "simulator": {
+      "run": [
+        "simulate.py"
+      ],
+      "health_url": "http://127.0.0.1:8811/api/state",
+      "test": [
+        "simulate.py",
+        "test"
+      ]
+    }
   }
 }

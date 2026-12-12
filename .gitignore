@@ -3,3 +3,4 @@
 diagram.json
 platformio.ini
 wokwi.toml
+__pycache__/

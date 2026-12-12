@@ -26,6 +26,8 @@ git clone --recurse-submodules https://github.com/ThousandsOfTies/EvvBlink-RP235
 Use Linux or WSL with Python 3.11+, the Embedded Workbench Python package,
 CMake, Ninja, the Arm GNU `arm-none-eabi` toolchain, and Pico SDK 2.2.0.
 Set `PICO_SDK_PATH` to the Pico SDK checkout and run from the Product folder.
+If using a local picotool 2.2.0 installation, set `picotool_DIR` to its
+`lib/cmake/picotool` directory to avoid fetching picotool during configuration.
 
 ~~~sh
 python build.py --flash-mb 4
@@ -43,3 +45,31 @@ for this circuit and shows the UART log from GP0.
 
 For a physical test, start the RP2350-PLUS in BOOTSEL mode and copy the
 matching UF2 to the mounted drive.
+
+## Embedded Workbench · Linux GPIO simulation
+
+Run on Linux or WSL with Embedded Workbench, Python 3.11+, g++ and Linux GPIO v2 headers.
+The simulation links the Product's `src/main.cpp` and pinned Blink application with
+a Linux host implementation of `board_io.h`. It uses the Product wiring and does
+not require the target SDK. The host executable is separate from the target firmware.
+It is a functional test of the application, not CPU or peripheral timing emulation.
+
+```sh
+git submodule update --init --recursive
+evv product validate
+evv product build --for simulation
+```
+
+On a dedicated Linux guest with gpio-sim, configfs and aiohttp, run the following
+with permission to create virtual GPIO devices. Use one simulation at a time.
+Open [WebPanel](http://127.0.0.1:8811/) while running.
+
+```sh
+evv product sim start
+evv product sim test
+evv product sim stop
+```
+
+The test checks LED transitions at 500 and 125 ms, including a held button.
+The simulation binary and wiring are under `.evv/simulation/`. For the physical
+target use `evv product build` with the prerequisites above.
