@@ -137,8 +137,8 @@ def build_linux(app, board, profile):
 def check_lines(button, led):
     if min(button, led) < 0 or button == led:
         raise ValueError("Button and LED require distinct GPIO lines")
-    if not (ROOT / "sources/tools/targets/linux-device/runtime/web-bridge/bridge.py").is_file():
-        raise ValueError("Initialize sources/tools with git submodule update --init --recursive")
+    if not (ROOT / "repos/tools/targets/linux-device/runtime/web-bridge/bridge.py").is_file():
+        raise ValueError("Initialize repos/tools with git submodule update --init --recursive")
 
 
 def simulation(button, led):
@@ -155,7 +155,7 @@ def simulation(button, led):
             'constexpr char gpiochip[]="simulation-only"; }\n', encoding="ascii")
         subprocess.run([
             os.environ.get("HOST_CXX", "g++"), "-std=c++17", "-O2", "-pthread",
-            "-Wall", "-Wextra", "-Werror", "-Isources/app/include", "-Isources/board",
+            "-Wall", "-Wextra", "-Werror", "-Irepos/app/include", "-Irepos/board",
             "-I", str(stage), "src/main.cpp", "simulation/gpio.cpp",
             "-o", str(stage / "blink")
         ], cwd=ROOT, check=True)
