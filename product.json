@@ -18,13 +18,35 @@
     ],
     "simulator": {
       "run": [
-        "simulate.py"
+        "simulate.py",
+        "run"
       ],
       "health_url": "http://127.0.0.1:8811/api/state",
       "test": [
         "simulate.py",
         "test"
+      ],
+      "start": [
+        "simulate.py",
+        "start"
+      ],
+      "status": [
+        "simulate.py",
+        "status"
+      ],
+      "logs": [
+        "simulate.py",
+        "logs"
+      ],
+      "stop": [
+        "simulate.py",
+        "stop"
       ]
-    }
+    },
+    "build_profiles": {
+      "target": "pico-sdk",
+      "simulation": "rv32imc"
+    },
+    "build_runtime": "wslc"
   }
 }

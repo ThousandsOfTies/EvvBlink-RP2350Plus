@@ -1,50 +1,42 @@
-import { JsonTransport } from '/gar-components/json-transport.mjs';
+const byId = id => document.getElementById(id);
+let buttonLine, locked = false;
 
-const button = document.querySelector('#button');
-const lamp = document.querySelector('#lamp');
-const status = document.querySelector('#connection');
-const led = document.querySelector('#led');
-const ws = new URL('/ws', location.href);
-ws.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-const bridge = new JsonTransport({url: ws.href});
-let buttonLine;
-let ledLine;
-
-function display(on) {
-  lamp.dataset.lit = String(on);
-  led.textContent = on ? 'LED 点灯' : 'LED 消灯';
+async function update() {
+  try {
+    const state = await (await fetch('/api/state', {cache: 'no-store'})).json();
+    if (!state.ready || !state.interval) throw Error();
+    buttonLine = state.hardware.gpio.buttons[0].line;
+    const ledLine = state.hardware.gpio.leds[0].line;
+    const on = Boolean(state.leds?.led?.value ?? state.gpio.leds[ledLine]);
+    byId('lamp').dataset.lit = String(on);
+    byId('led').textContent = 'LED ' + (on ? '点灯' : '消灯') + ' · GP' + ledLine;
+    byId('connection').textContent =
+      `Renode RV32IMC (${state.protocol}) · 切替間隔 ${state.interval} ms · ボタン GP${buttonLine}` +
+      (state.contact ? ` · ${state.contact}` : '');
+    byId('button').disabled = locked || Boolean(state.gpio.buttons[buttonLine]);
+  } catch {
+    byId('button').disabled = true;
+    byId('connection').textContent = 'Renode 接続待ち';
+  } finally {
+    setTimeout(update, 50);
+  }
 }
 
-bridge.addEventListener('connection', ({detail}) => {
-  button.disabled = true;
-  status.textContent = detail.connected ? 'GPIOの接続を確認中' : '接続が切れました';
-});
-bridge.addEventListener('message', ({detail}) => {
-  if (detail.type === 'init') {
-    const {gpio} = detail.state.hardware;
-    buttonLine = gpio.buttons.find(({name}) => name === 'button')?.line;
-    ledLine = gpio.leds.find(({name}) => name === 'led')?.line;
-    if (buttonLine === undefined || ledLine === undefined) return;
-    display(Boolean(detail.state.gpio.leds[ledLine]));
-    button.disabled = false;
-    status.textContent = '仮想GPIOに接続済み';
-  } else if (detail.type === 'led' && detail.line === ledLine) {
-    display(detail.value);
-  }
-});
-button.addEventListener('click', async () => {
-  button.disabled = true;
+byId('button').onclick = async () => {
+  locked = true;
+  byId('button').disabled = true;
   try {
-    const response = await fetch('/api/button/press', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({line: buttonLine, duration_ms: 150}),
+    const r = await fetch('/api/button', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({key: 'button', ms: 180}),
     });
-    if (!response.ok) throw new Error(String(response.status));
+    if (!r.ok) throw Error();
   } catch {
-    status.textContent = 'ボタンを操作できませんでした';
+    byId('connection').textContent = 'ボタン操作に失敗しました';
   } finally {
-    button.disabled = !bridge.connected;
+    locked = false;
   }
-});
-window.addEventListener('pagehide', () => bridge.close(), {once: true});
-bridge.connect();
+};
+
+update();

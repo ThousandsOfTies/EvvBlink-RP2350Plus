@@ -137,46 +137,19 @@ def build_linux(app, board, profile):
 def check_lines(button, led):
     if min(button, led) < 0 or button == led:
         raise ValueError("Button and LED require distinct GPIO lines")
-    if not (ROOT / "repos/tools/targets/linux-device/runtime/web-bridge/bridge.py").is_file():
-        raise ValueError("Initialize repos/tools with git submodule update --init --recursive")
+    if not (ROOT / "repos/tools/simulation/evv_bridge.py").is_file() or not (ROOT / "repos/tools/renode/build.cjs").is_file():
+        raise ValueError("Initialize repos/tools with the EVV/2 Renode tooling")
 
 
 def simulation(button, led):
-    import csv
-    import hashlib
-    import tempfile
-
-    out = ROOT / ".evv/simulation"
-    out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out) as temporary:
-        stage = Path(temporary)
-        (stage / "pins.h").write_text(
-            f"#pragma once\nnamespace pins {{ constexpr int button={button}, led={led}; "
-            'constexpr char gpiochip[]="simulation-only"; }\n', encoding="ascii")
-        subprocess.run([
-            os.environ.get("HOST_CXX", "g++"), "-std=c++17", "-O2", "-pthread",
-            "-Wall", "-Wextra", "-Werror", "-Irepos/app/include", "-Irepos/board",
-            "-I", str(stage), "src/main.cpp", "simulation/gpio.cpp",
-            "-o", str(stage / "blink")
-        ], cwd=ROOT, check=True)
-        with (stage / "gpio.csv").open("w", newline="", encoding="ascii") as file:
-            rows = csv.writer(file)
-            rows.writerow(["name", "chip", "line", "direction", "role", "active", "pull"])
-            rows.writerow(["button", "evv-sim", button, "input", "button", "low", "pull-up"])
-            rows.writerow(["led", "evv-sim", led, "output", "led", "high", ""])
-        hashes = [hashlib.sha256((stage / f).read_bytes()).hexdigest() + "  " + f
-                  for f in ("blink", "gpio.csv")]
-        (stage / "SHA256SUMS").write_text("\n".join(hashes) + "\n", encoding="ascii")
-        for filename in ("blink", "gpio.csv", "SHA256SUMS"):
-            (stage / filename).replace(out / filename)
-    print(out)
+    subprocess.run(["node", "repos/tools/renode/cli.cjs", "build"], cwd=ROOT, check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upload-port", help="Build and also upload to the given serial port")
     parser.add_argument("--flash-mb", type=int, choices=(4, 16), help="RP2350-PLUS flash size (default: 4)")
-    parser.add_argument("action", nargs="?", default="build", choices=("build", "validate", "simulation"))
+    parser.add_argument("action", nargs="?", default="build", choices=("build", "prepare", "validate", "simulation"))
     args = parser.parse_args()
     if args.action != "build" and (args.upload_port or args.flash_mb):
         parser.error("Upload and flash options apply only to target builds")
@@ -197,6 +170,8 @@ def main():
         if args.action == "simulation":
             return simulation(button, led)
         write_pins(profile, button, led)
+        if args.action == "prepare":
+            return
         if backend == "esp32":
             build_esp32(app, board, profile, wires, args)
         elif backend == "pico-sdk":

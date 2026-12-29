@@ -46,30 +46,20 @@ for this circuit and shows the UART log from GP0.
 For a physical test, start the RP2350-PLUS in BOOTSEL mode and copy the
 matching UF2 to the mounted drive.
 
-## Embedded Workbench · Linux GPIO simulation
+## Embedded Workbench · EVV/2 Renode simulation
 
-Run on Linux or WSL with Embedded Workbench, Python 3.11+, g++ and Linux GPIO v2 headers.
-The simulation links the Product's `src/main.cpp` and pinned Blink application with
-a Linux host implementation of `board_io.h`. It uses the Product wiring and does
-not require the target SDK. The host executable is separate from the target firmware.
-It is a functional test of the application, not CPU or peripheral timing emulation.
+最新の `EvvKoyori-M5StickS3` 構成に合わせ、シミュレーションを EVV/2（TCP/IP + JSON Lines）+ Renode RV32IMC + WSLC 差分ビルドへ移行しました。詳細は [BUILD.md](BUILD.md) を参照してください。
 
-```sh
-git submodule update --init --recursive
+```powershell
 evv product validate
-evv product build --for simulation
+evv sim build
+evv sim start
+evv sim test
+evv sim status
+evv sim logs
+evv sim stop
 ```
 
-On a dedicated Linux guest with gpio-sim, configfs and aiohttp, run the following
-with permission to create virtual GPIO devices. Use one simulation at a time.
-Open [WebPanel](http://127.0.0.1:8811/) while running.
+Windows では `Renode.cmd`（または `start.cmd`）で起動し、[WebPanel](http://127.0.0.1:8811/) を開けます。終了は `Stop-Renode.cmd` です。実機向け UF2 ビルドは上記の `evv product build`（Pico SDK 2.2.0）を使用します。
 
-```sh
-evv product sim start
-evv product sim test
-evv product sim stop
-```
-
-The test checks LED transitions at 500 and 125 ms, including a held button.
-The simulation binary and wiring are under `.evv/simulation/`. For the physical
-target use `evv product build` with the prerequisites above.
+The test checks EVV/2 protocol fields, invalid button rejection (HTTP 400), contact state, and LED transitions at 500 and 125 ms. RV32IMC simulation verifies the shared `Blink` application logic separately from the physical RP2350 UF2 binary.

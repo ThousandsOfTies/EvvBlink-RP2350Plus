@@ -1,99 +1,152 @@
-"""Run the EvvBlink-RP2350Plus Blink artifact with the shared Web Bridge."""
-
-import json
-import sys
-import time
+"""Evv hooks for the RP2350-PLUS Blink EVV/2 Renode simulator."""
+import hashlib, json, os, secrets, subprocess, sys, time
+from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-import csv
-import hashlib
-from build import ROOT
-from embedded_workbench.linux_sim import local_devices
-
-OUTPUT = ROOT / ".evv/simulation"
-PORT = 8811
-URL = f"http://127.0.0.1:{PORT}"
-
-
-def verify():
-    hashes = [hashlib.sha256((OUTPUT / f).read_bytes()).hexdigest() + "  " + f
-              for f in ("blink", "gpio.csv")]
-    if (OUTPUT / "SHA256SUMS").read_text(encoding="ascii").splitlines() != hashes:
-        raise ValueError("Rebuild with evv product build --for simulation")
-    return hashes[0]
+ROOT = Path(__file__).resolve().parent
+PORT = int(os.getenv('EVV_PANEL_PORT', '8811'))
+URL = f'http://127.0.0.1:{PORT}'
+LOG = ROOT / '.evv' / ('renode.log' if PORT == 8811 else f'renode-{PORT}.log')
+TOKEN_FILE = ROOT / '.evv' / ('renode.token' if PORT == 8811 else f'renode-{PORT}.token')
+MANIFEST = ROOT / '.evv/simulation/manifest.json'
+PRODUCT_ID = 'blink-rp2350-plus'
 
 
-def request(path, data=None):
-    req = URL + path
-    if data is not None:
-        req = Request(req, json.dumps(data).encode(), {"Content-Type": "application/json"})
-    with urlopen(req, timeout=2) as response:
+def write_token(token):
+    TOKEN_FILE.parent.mkdir(exist_ok=True)
+    TOKEN_FILE.write_text(token, encoding='utf-8')
+    if os.name != 'nt':
+        os.chmod(TOKEN_FILE, 0o600)
+
+
+def expected_sha():
+    if not MANIFEST.is_file():
+        raise SystemExit('Missing .evv/simulation/manifest.json. Run python build.py simulation first.')
+    manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
+    elf = ROOT / '.evv/simulation/firmware.elf'
+    digest = hashlib.sha256(elf.read_bytes()).hexdigest()
+    if manifest.get('product') != PRODUCT_ID or manifest['files']['firmware.elf'] != digest:
+        raise SystemExit('Simulation artifacts changed. Run python build.py simulation.')
+    return digest
+
+
+def api(path='state', body=None, headers=None):
+    hdrs = {'Content-Type': 'application/json'}
+    if headers:
+        hdrs.update(headers)
+    request = Request(
+        URL + '/api/' + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers=hdrs,
+    )
+    with urlopen(request, timeout=3) as response:
         return json.load(response)
 
 
-def edge_count(line, seconds):
-    end = time.monotonic() + seconds
-    prior = request("/api/state")["gpio"]["leds"][str(line)]
-    edges = 0
-    while time.monotonic() < end:
-        current = request("/api/state")["gpio"]["leds"][str(line)]
-        edges += int(current != prior)
-        prior = current
-        time.sleep(0.02)
-    return edges
+def state():
+    try:
+        data = api()
+    except OSError:
+        return None
+    if data.get('product') != PRODUCT_ID:
+        raise SystemExit(f'Port {PORT} in use')
+    return data
+
+
+def start(background):
+    digest = expected_sha()
+    current = state()
+    if current and current.get('sha256') != digest:
+        raise SystemExit('Simulation firmware changed. Stop the previous session first.')
+    proc = None
+    if not current:
+        token = secrets.token_hex(32)
+        write_token(token)
+        cmd = [sys.executable, '-u', '-B', 'simulation/server.py']
+        env = dict(os.environ, EVV_SHUTDOWN_TOKEN=token)
+        if not background:
+            raise SystemExit(subprocess.call(cmd, cwd=ROOT, env=env))
+        LOG.parent.mkdir(exist_ok=True)
+        with LOG.open('wb') as log:
+            proc = subprocess.Popen(
+                cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=os.name != 'nt', creationflags=0x08000000 if os.name == 'nt' else 0,
+            )
+    for _ in range(240):
+        current = state()
+        if current and current.get('ready') and current.get('interval'):
+            print(URL, current['sha256'])
+            return
+        if current and current.get('error') or proc and proc.poll() is not None:
+            break
+        time.sleep(.25)
+    raise SystemExit((current or {}).get('error') or 'Renode failed to start. See ' + str(LOG))
+
+
+def settled():
+    for _ in range(80):
+        s = state()
+        if s and s.get('ready') and s.get('interval') and not any(s.get('gpio', {}).get('buttons', {}).values()):
+            return s
+        time.sleep(.05)
+    raise SystemExit('Board did not settle')
 
 
 def test():
-    verify()
-    with (OUTPUT / "gpio.csv").open(newline="", encoding="ascii") as csv_file:
-        lines = {row["name"]: int(row["line"]) for row in csv.DictReader(csv_file)}
-    gpio = request("/api/state")["hardware"]["gpio"]
-    if [entry["line"] for entry in gpio["buttons"]] != [lines["button"]]:
-        raise ValueError("The running panel does not match this Product")
-    button, led = lines["button"], lines["led"]
-
-    def set_button(value):
-        request("/api/button", {"line": button, "value": value})
-
-    set_button(False)
+    start(True)
+    s = settled()
+    if s.get('protocol') != 'EVV/2' or s.get('transport') != 'tcp' or s.get('product') != PRODUCT_ID:
+        raise SystemExit(f'Unexpected state contract: {s}')
     try:
-        idle_edges = edge_count(led, 1.15)
-        set_button(True)
-        first_press = edge_count(led, 0.75)
-        held = edge_count(led, 0.75)
-        set_button(False)
-        time.sleep(0.08)
-        set_button(True)
-        time.sleep(0.08)
-        set_button(False)
-        second_press = edge_count(led, 1.15)
-    finally:
-        set_button(False)
-    if not (1 <= idle_edges <= 3 and first_press >= 4 and held >= 4 and 1 <= second_press <= 3):
-        raise ValueError(f"Unexpected LED edges: {idle_edges}, {first_press}, {held}, {second_press}")
-    print(f"PASS: GPIO/WebPanel edges {idle_edges}, {first_press}, {held}, {second_press}; hold counted once")
-    print(verify())
+        api('button', {'key': 'reset', 'ms': 180})
+    except HTTPError as exc:
+        if exc.code != 400:
+            raise SystemExit(f'Expected HTTP 400 for invalid key, got {exc.code}')
+    else:
+        raise SystemExit('Expected HTTP 400 for invalid key')
+
+    initial = s['interval']
+    if initial not in (125, 500):
+        raise SystemExit(f'Unexpected initial interval: {initial}')
+    for expected in (625 - initial, initial):
+        api('button', {'key': 'button', 'ms': 200})
+        seq = s['sent'] + 1
+        time.sleep(.31)
+        s = settled()
+        if s['sent'] != seq or s['received'] != seq or s['contact'] != 'button up' or s['interval'] != expected:
+            raise SystemExit(f'Unexpected state after press: {s}')
+        time.sleep(1.15)
+        edges = state()['edges'] - s['edges']
+        print(expected, 'ms', edges, 'edges')
+        if not (5 <= edges <= 11 if expected == 125 else 1 <= edges <= 3):
+            raise SystemExit(f'Unexpected LED edge count for {expected} ms: {edges}')
+    print('PASS', PRODUCT_ID, 'EVV/2 500 <-> 125 ms')
 
 
-def run():
-    manifest = json.loads((ROOT / "product.json").read_text(encoding="utf-8"))
-    runtime = ROOT / manifest["components"]["tools"] / "targets/linux-device/runtime"
-    print(verify(), flush=True)
-    with local_devices(runtime=runtime, hardware=OUTPUT, binaries=OUTPUT, port=PORT) as sim:
-        sim.start_bridge(ROOT / "panel")
-        sim.launch([str(OUTPUT / "blink")], env={"EVV_SIM_CHIP": str(sim.chip)})
-        sim.wait()
-
-
-if __name__ == "__main__":
-    try:
-        if sys.argv[1:] == ["test"]:
-            test()
-        elif not sys.argv[1:]:
-            run()
-        else:
-            raise ValueError("Usage: simulate.py [test]")
-    except KeyboardInterrupt:
-        pass
-    except (OSError, KeyError, ValueError, RuntimeError) as error:
-        raise SystemExit(f"Blink simulation: {error}")
+if __name__ == '__main__':
+    cmd = sys.argv[1] if len(sys.argv) > 1 else 'start'
+    if cmd in ('start', 'run'):
+        start(cmd == 'start')
+    elif cmd == 'test':
+        test()
+    elif cmd == 'status':
+        print(json.dumps(state(), ensure_ascii=False))
+    elif cmd == 'logs':
+        print(LOG.read_text(encoding='utf8', errors='replace')[-3500:])
+    elif cmd == 'stop':
+        if state():
+            headers = {}
+            if TOKEN_FILE.is_file():
+                headers['Authorization'] = 'Bearer ' + TOKEN_FILE.read_text(encoding='utf-8').strip()
+            api('shutdown', {}, headers=headers)
+            for _ in range(80):
+                if not state():
+                    break
+                time.sleep(.1)
+            else:
+                raise SystemExit('Timed out stopping Renode')
+        TOKEN_FILE.unlink(missing_ok=True)
+        print('Stopped')
+    else:
+        raise SystemExit('Expected start | run | status | test | stop | logs')

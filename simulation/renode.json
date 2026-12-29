@@ -1,0 +1,9 @@
+{
+  "device": "simulation/device.py",
+  "stepUs": 10,
+  "sources": ["simulation/firmware.cpp"],
+  "includes": ["repos/app/include"],
+  "adapter": "simulation/adapter.cjs",
+  "test": "simulation/test.cjs",
+  "files": ["panel/index.html", "panel/blink.mjs"]
+}
