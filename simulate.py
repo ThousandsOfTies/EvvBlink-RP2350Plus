@@ -1,4 +1,4 @@
-"""Evv hooks for the RP2350-PLUS Blink EVV/2 Renode simulator."""
+"""Evv hooks for the RP2350-PLUS Blink protocol v1 Renode simulator."""
 import hashlib, json, os, secrets, subprocess, sys, time
 from pathlib import Path
 from urllib.error import HTTPError
@@ -96,7 +96,12 @@ def settled():
 def test():
     start(True)
     s = settled()
-    if s.get('protocol') != 'EVV/2' or s.get('transport') != 'tcp' or s.get('product') != PRODUCT_ID:
+    if (
+        s.get('protocol') != 'v1'
+        or s.get('transport') != 'tcp'
+        or 'board.gpio' not in s.get('services', {})
+        or s.get('product') != PRODUCT_ID
+    ):
         raise SystemExit(f'Unexpected state contract: {s}')
     try:
         api('button', {'key': 'reset', 'ms': 180})
@@ -121,7 +126,7 @@ def test():
         print(expected, 'ms', edges, 'edges')
         if not (5 <= edges <= 11 if expected == 125 else 1 <= edges <= 3):
             raise SystemExit(f'Unexpected LED edge count for {expected} ms: {edges}')
-    print('PASS', PRODUCT_ID, 'EVV/2 500 <-> 125 ms')
+    print('PASS', PRODUCT_ID, 'v1 500 <-> 125 ms')
 
 
 if __name__ == '__main__':
