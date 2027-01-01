@@ -6,6 +6,7 @@
     "board": "repos/board",
     "tools": "repos/tools"
   },
+  "board_profile": "pico-sdk",
   "hardware": {
     "connections": "hardware/connections.csv"
   },
@@ -16,6 +17,11 @@
       "build.py",
       "simulation"
     ],
+    "simulators": {
+      "renode": {
+        "profile": "rv32imc"
+      }
+    },
     "simulator": {
       "run": [
         "simulate.py",
